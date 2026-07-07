@@ -37,3 +37,5 @@ stable (all closed-loop eigenvalues have negative real parts) and that the
 simulation recovers upright both from a 10-degree lean and from a poke.
 
 Requires: Python 3, numpy, and matplotlib (for the interactive window).
+
+oogabooga i am testing out github
