@@ -1,0 +1,39 @@
+reaction_wheel_pendulum.py -- what it does
+==========================================
+
+An interactive 2-D simulation of a reaction-wheel inverted pendulum, the
+core balancing principle behind the Cubli.
+
+The setup: a rigid pole is hinged at the bottom (a pin joint on the ground)
+with a flywheel mounted at the top. Left alone the pole topples, because
+balancing on a point is unstable. A motor spins the flywheel; by
+*accelerating* the wheel the motor feels a reaction torque (Newton's third
+law), and a PID controller uses that torque to keep pushing the pole back
+upright.
+
+Balance controller (PID on the tilt angle, set-point = upright):
+    u = Kp*theta + Ki*integral(theta) + Kd*theta_dot  (+ small wheel bleed)
+The "wheel bleed" term gently drives the flywheel speed back toward zero so
+it doesn't run away / saturate.
+
+Everything is tweakable live with on-screen sliders: pole length, flywheel
+mass and radius (its moment of inertia), motor torque limit, and all the
+PID gains. A heads-up display shows tilt angle, tilt rate, wheel rpm, and
+motor torque in real time.
+
+Controls (with the window focused):
+    Left / Right arrow  -- poke the pole that direction
+    Click on the plot   -- poke the pole toward where you clicked
+    Sliders             -- change physics + PID gains in real time
+    Reset button / R    -- reset to upright, wheel stopped
+    Q / Esc             -- quit
+
+Run:
+    python reaction_wheel_pendulum.py          # interactive window
+    python reaction_wheel_pendulum.py --test   # headless self-check (no window)
+
+The --test mode is a headless check: it confirms the linearised PID loop is
+stable (all closed-loop eigenvalues have negative real parts) and that the
+simulation recovers upright both from a 10-degree lean and from a poke.
+
+Requires: Python 3, numpy, and matplotlib (for the interactive window).
