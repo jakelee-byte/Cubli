@@ -1,0 +1,441 @@
+================================================================================
+SINGLE-AXIS SELF-BALANCING INVERTED PENDULUM  (Reaction-Wheel)
+Project description & handoff notes
+================================================================================
+
+PURPOSE OF THIS FILE
+--------------------
+This is a plain-language description of the project so that any person or AI
+who opens this folder understands the goal, the hardware, and the current state
+of the code WITHOUT needing it explained. If you are an AI assistant reading
+this: start here, then read Single_Axis_Self_Balance.ino.
+
+
+--------------------------------------------------------------------------------
+1. WHAT THE PHYSICAL THING IS
+--------------------------------------------------------------------------------
+It is a SINGLE-AXIS INVERTED PENDULUM that uses a REACTION WHEEL to balance.
+
+Mechanical layout (bottom to top):
+  - The pendulum is a rigid body that pivots on ONE axis at its base (like a
+    stick balancing on a hinge - it can only tip in one plane, left/right).
+  - A brushless DC (BLDC) motor is mounted at the TOP of the pendulum.
+  - The motor spins a REACTION WHEEL (flywheel).
+  - The MPU6050 gyro/accelerometer is mounted near the BOTTOM of the pendulum.
+
+How balancing works (the physics):
+  - When the pendulum starts to tip one way, the controller spins the reaction
+    wheel by ANGULAR ACCELERATION. By Newton's third law / conservation of
+    angular momentum, accelerating the wheel one direction pushes the pendulum
+    body the OTHER direction. That reaction torque is what corrects the tilt.
+  - Note: it is the CHANGE in wheel speed (acceleration) that produces
+    corrective torque, not the steady speed. A wheel spinning at a constant
+    rate produces no correcting force.
+
+END GOAL:
+  The pendulum stands up and balances FULLY ON ITS OWN - the motor continuously
+  adjusts the reaction wheel to counteract tilt and hold the body vertical, with
+  no human input.
+
+PHYSICAL BUILD (as seen in the current photo)
+  The structure is 3D printed (white PLA). Its parts:
+  - A large SPOKED REACTION WHEEL (looks like a wagon/ship's wheel, with a ring
+    of bolt holes/weights around the rim to add rotational inertia). It is
+    mounted directly on the motor shaft.
+  - The BLDC motor (black cylinder) sits at the center of the wheel, clamped in
+    an A-FRAME / triangular bracket.
+  - That bracket is printed together with a SQUARE BASE PLATE, forming one rigid
+    pendulum body.
+  - The MPU6050 breakout (small blue board) is mounted LOW, at the front of the
+    base, with its jumper-wire ribbon running down.
+  - The motor power leads and the sensor wires route down toward the base.
+  - In the photo the whole assembly is sitting FLAT on a table - this is the
+    bench/test configuration. It is not yet mounted on the single pivot it will
+    rock on when balancing. The wheel spins in a vertical plane, and the pendulum
+    is meant to tip in that same plane (single axis).
+
+
+--------------------------------------------------------------------------------
+2. HARDWARE
+--------------------------------------------------------------------------------
+  - IMU:  MPU6050 (GY-521 breakout) - 3-axis accelerometer + 3-axis gyroscope
+  - Motor: brushless DC motor spinning the reaction wheel
+  - Power: 24V 5200mAh li-ion battery pack
+  - Motor driver: MKS DUAL FOC V3.2 PLUS   <-- NEW as of 2026-08-05
+  - Microcontroller: a classic ESP32 module that PLUGS INTO the FOC board
+                     via two female header strips. Ships as three separate
+                     pieces: FOC board + ESP32 module + 2 unsoldered
+                     female headers. THE OLD ESP32-S3 IS RETIRED - it
+                     cannot be used (see section 2b).
+
+2a. OLD SETUP (superseded, kept for context)
+    Previously: ESP32-S3 + RioRand/ZS-X11H brushless controller, one
+    unsigned PWM wire on GPIO 14 into the driver's "P" input; MPU6050 on
+    GPIO 6/7. That driver could only spin the wheel ONE direction at a
+    commanded speed, which is why closed-loop balancing was blocked.
+
+2b. THE NEW CONTROLLER: MKS DUAL FOC V3.2 PLUS
+    What it is: a SimpleFOC-compatible DUAL field-oriented-control BLDC
+    driver, built around an ESP32 + EG-series gate drivers + INA181A2
+    current-sense amplifiers. Two independent 3-phase motor channels.
+      - Input voltage: 12-24V DC. IMPORTANT: it hard-blocks below ~11.1V,
+        so a sagging battery will simply refuse to run.
+      - Peak current: ~12A.
+      - Inline current sensing on both channels (0.01 ohm shunt, x50 gain).
+
+    WHY THIS UNBLOCKS THE PROJECT: FOC gives SIGNED TORQUE control. You
+    command +torque or -torque and the wheel accelerates either way. That
+    is exactly the quantity a reaction wheel needs, and it removes the
+    "bidirectional motor" blocker from section 4 entirely.
+
+    PLAIN-LANGUAGE VERSION OF WHAT THIS BOARD IS AND WHY WE SOLDER
+      Think of the setup as a BRAIN and a MUSCLE.
+        The BRAIN is the ESP32 - a tiny computer. It runs our code, reads
+          the tilt sensor, and decides what the motor should do. It is
+          smart but weak; it can only push a whisper of electricity.
+        The MUSCLE is the FOC driver board - it takes the 24V battery and
+          switches that power into the motor's three wires, fast and in
+          the right pattern. It is strong but has no brain of its own.
+      The old ZS-X11H needed only ONE wire from the brain, because all we
+      could tell it was "go this fast." The FOC board is different: the
+      brain now controls the motor's three phases directly and in detail,
+      which is what buys us push-both-directions control. That takes many
+      wires between brain and muscle - power, ground, three motor signals,
+      an enable line, sensor lines, and so on. Roughly twenty connections.
+      That is why the two boards must be joined by header strips rather
+      than a couple of jumper wires: twenty hand-run jumpers would be a
+      nightmare to build and would rattle loose on a machine that is
+      deliberately shaking itself.
+
+    HOW IT PHYSICALLY ASSEMBLES (confirmed from product photo 2026-08-05)
+      The kit is THREE pieces: the FOC driver board, a small narrow ESP32
+      module (PCB antenna at one end, its own micro-USB at the other, plus
+      a 2-pin JST li-po connector), and TWO FEMALE HEADER STRIPS THAT ARE
+      NOT SOLDERED ON.
+      So step one is soldering: the two female strips go into the two rows
+      of holes down the middle of the FOC board, then the ESP32 module
+      plugs into them. Until that is done nothing can run.
+      Programming is through the ESP32 module's OWN micro-USB, not through
+      the driver board.
+
+    GETTING THE ESP32 ORIENTATION RIGHT (do not guess - backwards power
+    will destroy the module the moment the battery is connected)
+      Four independent checks. They should all agree; if any two disagree,
+      STOP and re-check rather than picking a favourite.
+      1. MATCH THE SILKSCREEN LABELS. This is the real answer. Both the
+         FOC board (next to its two rows of holes) and the ESP32 module
+         (next to its pins) have tiny printed labels. Rotate the module
+         until they line up. Above all find GND and 3V3/VCC on each and
+         confirm they agree. Everything else is recoverable; swapping
+         power and ground is not.
+      2. THE ANTENNA MUST HANG OFF THE EDGE. The end of the module with
+         the zigzag copper trace and no components is the WiFi antenna.
+         Carrier boards are laid out so it overhangs into open air. If
+         your orientation parks the antenna over the middle of the FOC
+         board, it is very likely backwards.
+      3. THE MICRO-USB MUST STAY REACHABLE. That is the only way to load
+         code. If an orientation buries the USB socket against the board
+         or under wiring, it is wrong.
+      4. LOOK FOR A PRINTED OUTLINE. Many carrier boards silkscreen the
+         module's shape, often marking the antenna end or a notch.
+
+      MULTIMETER CHECK (foolproof, worth the two minutes):
+        Set the meter to continuity/beep. Touch one probe to the MINUS
+        terminal of the battery input screw terminal. Probe along the two
+        rows of holes - whichever hole beeps is GND. Now confirm that hole
+        lines up with the pin labelled GND on the ESP32. Done: orientation
+        is proven, not guessed.
+
+      ASSEMBLY ORDER
+        a. Dry-fit first, with NO power and NO battery connected.
+        b. Solder the two FEMALE strips into the FOC board's two rows.
+           Trick: plug the module into the strips while soldering, so the
+           strips are held straight and correctly spaced. Tack the corner
+           pins, check the strips sit square, then do the rest.
+        c. Unplug the module, finish the joints, inspect for bridges.
+        d. Re-plug the module. Power up on USB ONLY first - no 24V
+           battery yet. If it enumerates and you can upload a blank
+           sketch, the orientation and joints are good.
+        e. Only then connect the 24V battery.
+
+      WHY THE ESP32-S3 IS OUT: this board's pin map uses GPIO 34-39 for
+      current sense, and those pins do not exist on the S3. The S3 also
+      has a completely different pin numbering, so it cannot be
+      substituted even mechanically. Use the module that came in the kit.
+
+    TERMINALS (screw terminals on the board edges)
+      A0 / B0 / C0  = the three motor phases for channel 0 (motor 0)
+      A1 / B1 / C1  = the three motor phases for channel 1 (motor 1)
+      Separate 2-pin terminal = battery power in (+ / -)
+      The reaction-wheel motor's 3 wires go to A0/B0/C0 (any order; a
+      wrong order just reverses direction, fixable in software).
+
+    PIN MAP (ESP32 GPIO, community-reverse-engineered - MKS publishes no
+    schematic for the 3.2 Plus, so treat as "verify before trusting")
+      Motor 0 phases ... GPIO 32, 33, 25      BLDCDriver3PWM(32,33,25)
+      Motor 0 enable ... GPIO 22              (reported; unconfirmed)
+      Motor 0 current .. GPIO 39, 36          (analog in)
+      Motor 1 phases ... GPIO 26, 27, 14      BLDCDriver3PWM(26,27,14)
+      Motor 1 current .. GPIO 35, 34          (analog in)
+      I2C bus 0 ........ SDA 19, SCL 18       (intended for motor 0 encoder)
+      I2C bus 1 ........ SDA 23, SCL 5        (intended for motor 1 encoder)
+      Also broken out on the header: 5V, 3V3, G, TX, RX
+
+    *** CRITICAL GOTCHA - GPIO 6 AND 7 ARE GONE ***
+    The old code puts the MPU6050 on SDA=6 / SCL=7. That is fine on the
+    ESP32-S3 but FATAL on a classic ESP32: GPIO 6-11 are hard-wired to the
+    SPI flash chip. Touching them crashes or bricks the boot. The MPU6050
+    MUST be moved.
+
+    RECOMMENDED FIX: we only drive ONE motor, so I2C bus 1 (SDA 23, SCL 5)
+    is free. Put the MPU6050 there, and leave I2C bus 0 (19/18) for the
+    motor's magnetic encoder. Two separate buses, no address clashes, no
+    rewiring of the board.
+
+    FOC NEEDS A ROTOR POSITION SENSOR. Field-oriented control has to know
+    where the rotor magnets are, or it cannot decide which coils to energise.
+    Without a sensor you are limited to open-loop modes, which are too weak
+    and too inefficient for balancing.
+
+    >>> THE MOTOR HAS BUILT-IN HALL SENSORS (confirmed 2026-08-05). <<<
+    This is the sensor. No AS5600 purchase is needed. SimpleFOC supports
+    them directly:
+        HallSensor sensor = HallSensor(pinA, pinB, pinC, pole_pairs);
+        sensor.enableInterrupts(doA, doB, doC);
+
+    HALL SENSORS - HONEST TRADEOFF for a reaction wheel
+      Resolution is 6 states per ELECTRICAL revolution, so
+      6 x pole_pairs steps per mechanical revolution (an 11-pole-pair
+      motor gives 66 steps/rev, i.e. ~5.5 deg mechanical). That is coarse
+      next to an AS5600's 4096 counts.
+      Where that hurts:  precise slow positioning, and velocity estimates
+        near zero speed. Worst case commutation error is +/-30 electrical
+        degrees, i.e. torque dips to cos(30) = 87% of ideal -> roughly
+        13% torque ripple.
+      Why it is acceptable HERE:  we want TORQUE control, not position
+        control. The wheel never has to hold a precise angle, and a
+        smooth ~13% ripple is a small disturbance that the balancing PID
+        absorbs. Reaction wheels are a good-case application for halls.
+      The one real caveat:  a balancing wheel repeatedly REVERSES, so it
+        crosses zero speed often, and zero speed is exactly where hall
+        feedback is weakest. If balancing turns out jittery right around
+        wheel-direction reversals, that is the first suspect, and adding
+        an AS5600 on I2C bus 0 is the upgrade path.
+
+    HALL WIRING NOTES
+      Typically 5 wires: V+ , GND , HA , HB , HC. Check whether the
+      sensors want 5V or 3.3V (the board breaks out both). The outputs
+      are usually open-collector and need pull-up resistors (~4.7k to
+      3.3V) if the motor does not already include them.
+      All three hall pins must be interrupt-capable GPIOs.
+      RECOMMENDED HALL PINS: GPIO 4, 13, 21.
+      (Revised 2026-08-05 - an earlier draft of this doc said 4/16/17.
+      DO NOT USE 16/17: on ESP32 modules that carry PSRAM, i.e. any
+      WROVER, GPIO 16 and 17 are wired to the PSRAM chip and are
+      unusable. They are only free on a plain WROOM-32. 4/13/21 avoids
+      the question entirely.)
+      Pins ruled out and why:
+        6-11 ........ SPI flash, never usable
+        16, 17 ...... PSRAM on WROVER modules (see above)
+        0,2,12,15 ... boot strapping pins
+        34-39 ....... input-only, no internal pullups; also already used
+                      here for current sense
+        1, 3 ........ UART, needed for the Serial Monitor
+      Whether 4/13/21 are physically reachable depends on which pins the
+      plug-in module actually breaks out - see Q5.
+      BONUS: the halls also let us determine POLE PAIRS empirically -
+      turn the shaft one full mechanical revolution and count state
+      transitions; divide by 6.
+
+WIRING (target configuration)
+  Battery 24V     -> FOC board power terminal (+ / -)
+  Wheel motor     -> A0 / B0 / C0
+  Motor halls     -> V+, G, and HA/HB/HC to 3 interrupt-capable GPIOs
+                     (proposed: 4, 16, 17 - pending pin-access check)
+  MPU6050         -> 3V3, G, SDA=GPIO 23, SCL=GPIO 5   (I2C bus 1)
+  I2C bus 0 (19/18) stays FREE - reserved for an AS5600 later if hall
+  resolution proves insufficient near zero wheel speed.
+  Programming     -> USB on the ESP32 module itself
+
+  Build option note: the S3's "USB CDC On Boot" setting does NOT apply to
+  a classic ESP32; select the plain ESP32 Dev Module board instead.
+  Library note: SimpleFOC needs the ESP32 Arduino core at 3.0.3 or OLDER -
+  newer cores break its PWM driver.
+
+
+--------------------------------------------------------------------------------
+3. WHAT THE CODE DOES RIGHT NOW  (Single_Axis_Self_Balance.ino)
+--------------------------------------------------------------------------------
+The current firmware does TWO independent things. IMPORTANT: they are NOT yet
+connected to each other - see section 4.
+
+  A) MEASURES TILT ANGLE off the balanced center, in one plane:
+     - Reads the MPU6050 over I2C at 400 kHz.
+     - Fuses accelerometer + gyroscope with a COMPLEMENTARY FILTER:
+           angle = 0.98 * (angle + gyroRate*dt) + 0.02 * (accelAngle)
+       -> gyro gives fast, low-noise short-term motion;
+       -> accelerometer corrects long-term drift.
+     - Prints tilt about every 150 ms as "Tilt: X.X deg from balanced".
+     - Tilt is measured in ONE plane only. USE_X_AXIS selects which plane
+       (currently false = tilt about the sensor's X axis). If the number reads
+       ~90 when centered, or does not change when it tips, flip USE_X_AXIS.
+
+  CALIBRATION / CENTERING (press 'c'):
+     - On startup NOTHING is calibrated automatically. It prints a prompt and
+       waits.
+     - You HOLD the rig at the true balanced/upright position and press 'c'.
+     - For 5 seconds it averages the gyro (zero-rate bias) AND the accelerometer
+       angle. That averaged angle is stored as angleCenter (the new zero) and the
+       filter is reset to it.
+     - After that, the tilt reading is reported relative to that center, so it
+       reads ~0 deg when the rig is at the position you held during calibration.
+     - You can re-press 'c' at any time to re-center.
+     - NOTE: earlier versions auto-calibrated on the table and applied a fixed
+       +/-45 deg offset. That offset approach is GONE - the center now comes
+       purely from the held position during the 'c' calibration.
+
+  B) MANUAL MOTOR CONTROL over the Serial Monitor (115200 baud):
+     - PWM on GPIO 14, 8-bit resolution, 1 kHz.
+     - Commands you type:
+           c = calibrate/center (hold at center, 5 s)
+           s = start        x = stop
+           + = speed up     - = speed down
+           0-9 = speed preset (0% .. 90%)
+           f = full speed   ? = print status
+     - The motor ONLY responds to these keypresses.
+
+
+--------------------------------------------------------------------------------
+4. CURRENT STATE vs. END GOAL  (the important part)
+--------------------------------------------------------------------------------
+CURRENT STATE: This is NOT self-balancing yet.
+  - The measured tilt angle and the motor speed are completely SEPARATE.
+  - The tilt reading is only printed; it never influences the motor.
+  - The motor only moves when a human types a command.
+  So today the firmware is: a tilt read-out  +  a manual motor throttle.
+
+WHAT IS STILL NEEDED to reach the end goal (closed-loop balancing):
+  1. CLOSE THE LOOP: feed the tilt angle (and angular rate) into a controller
+     that sets the motor command automatically, every loop, with no typing.
+  2. CONTROLLER: implement a feedback controller (PID is the usual starting
+     point; a state-feedback / LQR approach using angle + angular velocity
+     + wheel speed is the more complete solution for a reaction wheel).
+        - Correct for tilt ANGLE (P), the drift (I), and tilt RATE (D).
+        - Output = desired reaction-wheel torque, i.e. a change in wheel speed.
+  3. BIDIRECTIONAL MOTOR: *** SOLVED by the MKS DUAL FOC board. *** FOC
+     torque mode takes a signed target, so the controller output can push
+     the wheel either direction natively. The old one-way-PWM problem is
+     gone. What replaces it is a new prerequisite: mount a rotor position
+     sensor (AS5600) and run the SimpleFOC pole-pair / zero-electrical-
+     angle calibration once.
+  4. SETPOINT: the balance angle ("vertical") is already handled - press 'c'
+     while holding at center and that becomes 0 deg. The controller should aim
+     to drive the reported tilt (angle - angleCenter) to zero.
+  5. SAFETY: cut the motor if tilt exceeds some limit (e.g. it has fallen over)
+     so it does not spin up uncontrollably.
+  6. TUNING: tune the controller gains experimentally.
+
+
+--------------------------------------------------------------------------------
+5. QUICK ORIENTATION FOR THE NEXT PERSON / AI
+--------------------------------------------------------------------------------
+  - Sketch file: Single_Axis_Self_Balance.ino
+  - Key tunables at the top of the file:
+        SDA_PIN, SCL_PIN, PWM_PIN         (pins)
+        PWM_FREQ, PWM_RES, DUTY_MAX, duty (motor PWM)
+        USE_X_AXIS                        (which tilt plane to measure)
+        0.98 / 0.02 in loop()             (complementary filter weights)
+  - Key runtime state:
+        angle       = filtered absolute tilt (deg)
+        angleCenter = the "balanced" reference, set by pressing 'c'
+        reported tilt = angle - angleCenter
+  - FIRST STEP EVERY SESSION: hold the rig at center and press 'c' to calibrate.
+  - Serial Monitor: 115200 baud.
+  - Board note: ESP32-S3, "USB CDC On Boot" enabled.
+
+  Development workflow note: this .ino is edited directly on disk. The Arduino
+  IDE does NOT auto-upload - after an edit, reload the file in the IDE if
+  prompted, then press Upload (Ctrl+U) to flash the ESP32.
+
+
+--------------------------------------------------------------------------------
+6. OPEN QUESTIONS  (things that must be answered before the rewrite)
+--------------------------------------------------------------------------------
+  Q1. ANSWERED 2026-08-05: separate plug-in ESP32 module + two UNSOLDERED
+      female header strips. Soldering is required before first power-on.
+      The ESP32-S3 is definitively out.
+  Q2. ANSWERED 2026-08-05: the motor has built-in HALL SENSORS. Those are
+      the position sensor; no AS5600 needed for now. See section 2b.
+  Q2b. NEW: how many wires come out of the hall connector, and are the
+      sensors 5V or 3.3V parts? Do they already have pull-up resistors?
+  Q3. How many POLE PAIRS does the wheel motor have? SimpleFOC needs this
+      as BLDCMotor(pole_pairs) AND as HallSensor(...,pole_pairs). Common
+      gimbal motors are 7, 11, or 14. Now measurable directly by counting
+      hall transitions over one revolution (see section 2b).
+  Q4. Confirm the motor-0 enable pin (GPIO 22 is reported by the community
+      but unverified for this exact board revision).
+  Q5. REVISED: exactly which ESP32 module is in the kit, and does it break
+      out GPIO 4, 13 and 21 for the hall inputs? It is a narrow module
+      (PCB antenna + micro-USB + JST li-po connector), which resembles a
+      DFRobot FireBeetle ESP32 - narrow boards like that expose FEWER pins
+      than a 38-pin DevKitC, so pin availability is not guaranteed.
+      To resolve: read the silkscreen labels printed along the module's
+      two pin rows, and any part number on the module itself.
+  Q6. NEW: does the module carry PSRAM (i.e. is it a WROVER)? If yes,
+      GPIO 16/17 are permanently unavailable. Does not block us, since
+      the recommendation moved to 4/13/21, but worth knowing.
+  Q8. NEW: which SIDE of the FOC board does the ESP32 mount on? The user
+      referred to mounting it "on the bottom." The two rows of holes go
+      right through the board, so it is physically possible either way,
+      but only one side is intended - the other would leave the module
+      sitting on top of the big capacitors, or block the screw terminals.
+      Resolve by seeing which side has the module outline printed on it.
+  Q7. NEW: does the ESP32 module already have MALE pins sticking out of
+      its edges, or just bare plated holes? The product photo shows two
+      FEMALE strips only. If the module's holes are bare, a set of male
+      header pins is also needed, otherwise there is nothing to plug into
+      the female sockets. Cheap and common, but it would stall assembly
+      if discovered mid-build.
+
+
+--------------------------------------------------------------------------------
+7. CHANGE LOG  (append a dated entry every working session)
+--------------------------------------------------------------------------------
+2026-08-05
+  - Motor driver swapped: RioRand/ZS-X11H  ->  MKS DUAL FOC V3.2 PLUS.
+  - Researched the new board (no official schematic exists; pin map above
+    is assembled from SimpleFOC community reverse-engineering).
+  - Recorded the big win: FOC torque mode is natively bidirectional, which
+    removes the main blocker to closed-loop balancing.
+  - Recorded the big trap: MPU6050 cannot stay on GPIO 6/7 on a classic
+    ESP32 (SPI-flash pins). Plan is to move it to I2C bus 1 (23/5).
+  - Firmware NOT yet changed - Single_Axis_Self_Balance.ino still targets
+    the old S3 + ZS-X11H setup and will not run on the new hardware.
+  - Logged open questions Q1-Q4 in section 6.
+  - LATER SAME DAY: user reports the motor has BUILT-IN HALL SENSORS.
+    Closed Q2 - halls become the FOC position sensor, so no AS5600
+    purchase is required. Documented the resolution tradeoff (6 x
+    pole_pairs steps/rev, ~13% torque ripple, weakest at zero speed,
+    which a reversing reaction wheel does cross often) and kept I2C
+    bus 0 free as the AS5600 upgrade path. Opened Q2b and Q5.
+  - LATER STILL: product photo confirms the kit is 3 pieces - FOC board,
+    a separate narrow ESP32 module (PCB antenna, own micro-USB, JST li-po
+    connector), and TWO UNSOLDERED FEMALE HEADER STRIPS. Closed Q1.
+    Added an assembly subsection to 2b; soldering the headers is now the
+    first physical task. ESP32-S3 formally retired.
+  - CORRECTION: revised the recommended hall pins from 4/16/17 to
+    4/13/21. GPIO 16/17 are tied to PSRAM on WROVER-class modules and
+    would fail there. Documented the full "pins ruled out and why" list
+    in section 2b so this does not get re-litigated. Opened Q6.
+  - Added a PLAIN-LANGUAGE "brain and muscle" explanation to section 2b.
+    The user asked why the ESP32 has to be soldered on at all, so the
+    reasoning (many signal lines between MCU and driver, on a machine
+    that vibrates by design) is now written down rather than assumed.
+    Opened Q7: the kit may not include MALE pins for the ESP32 module.
+  - Added an ESP32 ORIENTATION procedure to section 2b (4 cross-checks,
+    a multimeter GND-continuity test, and a safe assembly order that
+    powers up on USB before ever connecting the 24V battery). Written
+    because reversed power kills the module instantly and the available
+    photos are not clear enough to call the orientation from.
+    Opened Q8: which SIDE of the FOC board does the module mount on?
+================================================================================
